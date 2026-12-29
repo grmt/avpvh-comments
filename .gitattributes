@@ -1,0 +1,8 @@
+/.git* export-ignore
+/composer.* export-ignore
+/package*.json export-ignore
+/tests export-ignore
+/phpstan* export-ignore
+/phpunit* export-ignore
+/README.md export-ignore
+/tools export-ignore
