@@ -8,7 +8,7 @@ class AVPVH_Tenant_Site {
     public function current_user_may_enter(): bool {}
 }
 class AVPVH_Tenant_Config {
-    public static function current(): self {}
+    public static function current(): ?self {}
     public function is_valid(): bool {}
     public function get(string $name): mixed {}
 }

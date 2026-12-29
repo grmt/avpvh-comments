@@ -20,3 +20,7 @@ Use **+ Opmerking** after selecting text, or open **Opmerkingen** to view all di
 Run `composer install`, `vendor/bin/phpunit` and `vendor/bin/phpstan analyse`. Run `npm ci` and `npm test` with Google Chrome installed. Tests use synthetic text.
 
 The CI workflow calls the shared plugin checks and quality workflows in grmt/wp-plugin-ci. The WordPress integration suite uses the WordPress test database and must only be run in a disposable test environment. The release workflow packages the tested build when a version tag is pushed.
+
+## Installing from Git
+
+For AV-PvH tenants, set `AVPVH_DEPLOY_HOST`, `AVPVH_DEPLOY_SITE` and `AVPVH_DEPLOY_URL` locally. Run `tools/deploy.sh --check` to verify the exact commit, CI result, ZIP transfer and destination without installing. Run `tools/deploy.sh` to install the tested main branch. An explicit branch name selects a different tested revision. Use trusted branches only. The command needs local Git, authenticated GitHub CLI and SSH access to the tenant. It does not store a GitHub token in WordPress. The initial switch leaves the earlier prototype installed but inactive.

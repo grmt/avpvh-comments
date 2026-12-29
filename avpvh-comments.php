@@ -57,7 +57,7 @@ function allowed(int $page): bool
     }
     if (!class_exists('AVPVH_Tenant_SSO')) {
         // A missing tenant plugin must not accidentally broaden existing permissions.
-        if (defined('AVPVH_TENANT_CONFIG')) {
+        if (defined('AVPVH_TENANT_CONFIG') || is_file(WP_CONTENT_DIR . '/avpvh-tenant.php')) {
             return false;
         }
         // Contributors can review a published page without being allowed to edit it.
@@ -86,7 +86,7 @@ function allowed(int $page): bool
     }
     $groups = \AVPVH_Tenant_SSO::user_groups(get_current_user_id());
     $config = \AVPVH_Tenant_Config::current();
-    if (!$config->is_valid() || !\AVPVH_Tenant_SSO::role_for_groups($groups, $config)) {
+    if (!$config || !$config->is_valid() || !\AVPVH_Tenant_SSO::role_for_groups($groups, $config)) {
         return false;
     }
     if ($config->get('members_only_site') && (!$site || !$site->current_user_may_enter())) {
