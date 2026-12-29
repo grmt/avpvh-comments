@@ -13,7 +13,7 @@ function field(array $data, string $key, int $max, bool $empty = false): string
 {
     $v = $data[$key] ?? '';
     if (!is_string($v) || mb_strlen($v) > $max || (!$empty && trim($v) === '') || str_contains($v, chr(0))) {
-        throw new \InvalidArgumentException("Controleer het veld $key (maximaal $max tekens).");
+        throw new \InvalidArgumentException('Vul het veld in en controleer de lengte van de tekst.');
     }
     return $v; // Plain text. JSON transport and textContent only, no HTML parsing.
 }

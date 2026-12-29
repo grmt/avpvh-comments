@@ -28,16 +28,17 @@ function table(): string
 function install(): void
 {
     global $wpdb;
+    require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     $name = table();
-    $sql = "CREATE TABLE IF NOT EXISTS `$name` (
+    $sql = $wpdb->prepare("CREATE TABLE IF NOT EXISTS %i (
         id bigint unsigned NOT NULL AUTO_INCREMENT,
         page_id bigint unsigned NOT NULL,
         rev bigint unsigned NOT NULL DEFAULT 1,
         body longtext NOT NULL,
         PRIMARY KEY (id),
         KEY by_page (page_id, id)
-    ) " . $wpdb->get_charset_collate();
-    if ($wpdb->query($sql) === false) {
+    ) ", $name) . $wpdb->get_charset_collate();
+    if (!maybe_create_table($name, $sql)) {
         wp_die(esc_html__('De opslag voor opmerkingen kon niet worden aangemaakt.', 'avpvh-comments'));
     }
 }

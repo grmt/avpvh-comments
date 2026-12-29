@@ -36,6 +36,8 @@ class AvpvhCommentsTest extends WP_UnitTestCase
         $result = handle($this->page, ['op' => 'add', 'quote' => 'sample', 'text' => 'Question']);
         $note = handle($this->page, ['op' => 'reply', 'id' => $result['id'], 'rev' => 1, 'text' => 'Detail'])['notes'][0];
         $this->assertSame('wp-' . $user, $note['replies'][0]['key']);
+        $note = handle($this->page, ['op' => 'vote', 'id' => $note['id'], 'rev' => $note['rev'], 'vote' => 'agree'])['notes'][0];
+        $this->assertSame('agree', $note['votes']['wp-' . $user]['vote']);
         wp_set_current_user($this->editor);
         $this->assertSame($note, handle($this->page, [])['notes'][0]);
         $this->assertSame('A sample passage.', get_post($this->page)->post_content);

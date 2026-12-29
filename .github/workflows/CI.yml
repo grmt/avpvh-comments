@@ -26,6 +26,10 @@ jobs:
     with:
       slug: avpvh-comments
       artifact: build-artifact
+      # The private plugin points Update URI at this repo to avoid unrelated
+      # WordPress.org updates. Keep all other Plugin Check rules enabled.
+      ignore-codes: |
+        plugin_updater_detected
       prefixes: |
         avpvh_cmnt
         Avpvh\Comments
