@@ -1,0 +1,53 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Assemble plugin
+        run: |
+          mkdir build
+          cp -R avpvh-comments.php includes assets readme.txt build/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-artifact
+          path: build
+  plugin-checks:
+    needs: build
+    uses: grmt/wp-plugin-ci/.github/workflows/plugin-checks.yml@main
+    with:
+      slug: avpvh-comments
+      artifact: build-artifact
+      # The private plugin points Update URI at this repo to avoid unrelated
+      # WordPress.org updates. Keep all other Plugin Check rules enabled.
+      ignore-codes: |
+        plugin_updater_detected
+      prefixes: |
+        avpvh_cmnt
+        Avpvh\Comments
+  quality:
+    uses: grmt/wp-plugin-ci/.github/workflows/quality.yml@main
+    permissions:
+      contents: read
+      id-token: write
+    secrets: inherit
+    with:
+      wordpress-tests: true
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test

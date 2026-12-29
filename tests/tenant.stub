@@ -1,0 +1,20 @@
+<?php
+// Public methods of the optional AV-PvH Members tenant integration.
+class AVPVH_Tenant_Content {
+    /** @return int[] */
+    public function hidden_ids(): array {}
+}
+class AVPVH_Tenant_Site {
+    public function current_user_may_enter(): bool {}
+}
+class AVPVH_Tenant_Config {
+    public static function current(): ?self {}
+    public function is_valid(): bool {}
+    public function get(string $name): mixed {}
+}
+class AVPVH_Tenant_SSO {
+    /** @return string[] */
+    public static function user_groups(int $id): array {}
+    /** @param string[] $groups */
+    public static function role_for_groups(array $groups, AVPVH_Tenant_Config $config): ?string {}
+}
