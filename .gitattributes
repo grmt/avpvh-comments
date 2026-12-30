@@ -6,3 +6,4 @@
 /phpunit* export-ignore
 /README.md export-ignore
 /tools export-ignore
+/.sonarcloud.properties export-ignore
