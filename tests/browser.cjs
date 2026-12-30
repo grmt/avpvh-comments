@@ -18,6 +18,7 @@ try {
   if(u.pathname!=='/test')return r.abort();
   const data=JSON.parse(new URLSearchParams(r.request().postData()).get('payload'));
   let n=saved.find(m=>m.id===data.id);
+  if(n && data.rev!==n.rev) return r.fulfill({status:409,json:{success:false,data:'Opmerking gewijzigd.'}});
   if(data.op==='add') {n={id:++seq,rev:1,...me,stateBy:me,state:'open',text:data.text,original:data.quote,anchor:data,votes:{},replies:[]};saved.unshift(n);}
   if(n&&data.op!=='add'){n.rev++;if(data.op==='state')n.state=data.state;if(data.op==='reply')n.replies.push({...me,text:data.text});if(data.op==='vote')n.votes[me.key]={...me,vote:data.vote};}
   return r.fulfill({json:{success:true,data:{notes:saved,id:n?.id}}});
@@ -43,9 +44,24 @@ try {
  await ui.locator('.agree').first().waitFor();
  await ui.locator('[aria-label="Behandelstatus"]').selectOption('done');
  await ui.locator('select.done').waitFor();
+ // Keep an old manual refresh in flight while another reviewer changes the note.
+ let stale;
+ await p.route('**/test',route=>{stale=route;},{times:1});
+ await ui.getByLabel('Opnieuw laden').click();
+ saved[0].rev++;
+ saved[0].text='Bijgewerkt door een andere reviewer';
  await ui.getByText('Reageren',{exact:true}).click();
  await ui.locator('textarea').fill('Gedaan');await ui.locator('.primary').click();
+ await ui.getByText('Opmerking gewijzigd.',{exact:true}).waitFor();
+ await ui.locator('.card').getByText(saved[0].text,{exact:true}).waitFor();
+ assert.equal(await ui.locator('textarea').inputValue(),'Gedaan');
+ // A late error for the obsolete request must not overwrite the conflict message.
+ await stale.fulfill({status:500,json:{success:false,data:'Oude fout'}});
+ await stale.request().response().then(response=>response.finished());
+ await ui.locator('.primary').click();
  await ui.locator('.reply').waitFor();
+ assert.equal(await ui.locator('.message').textContent(),'Opmerking gewijzigd.');
+ assert.equal(saved[0].replies.length,1);
  assert.equal(await ui.locator('.reply p').textContent(),'Gedaan');
  assert.equal(await body.innerHTML(),before);
  await ui.locator('.eye').click(); assert.equal(await p.evaluate(()=>CSS.highlights.has('avpvh-cmnt-notes')),false);
@@ -70,6 +86,6 @@ try {
  await ui.locator('.warn').waitFor();
  assert.equal(saved[0].original.startsWith('Wat konden'),true);
  assert.deepEqual(errors,[]);
- console.log('OK: selection, quote across formatting, plain text, voting, status, reply, unchanged page, print, reload, viewport, missing passage');
+ console.log('OK: selection, quote across formatting, plain text, voting, status, conflict recovery, stale refresh, reply, unchanged page, print, reload, viewport, missing passage');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
