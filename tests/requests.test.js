@@ -151,3 +151,54 @@ it('sends the selected passage when relinking and requires confirmation before d
     });
     expect(ui('.card')).toBeNull();
 });
+
+it('opens a marked passage by caret and by line bounds in older browsers', async () => {
+    const ui = await start();
+    const main = document.querySelector('main');
+    const click = (clientX, clientY) => main.dispatchEvent(new MouseEvent('click', { clientX, clientY }));
+    const caret = Object.getOwnPropertyDescriptor(document, 'caretPositionFromPoint');
+    const rects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
+    try {
+        document.caretPositionFromPoint = () => ({ offsetNode: main.firstChild, offset: 5 });
+        click(5, 5);
+        expect(ui('.card.active').textContent).toContain(note.text);
+        ui('.toggle').click();
+
+        document.caretPositionFromPoint = undefined;
+        Range.prototype.getClientRects = () => [
+            { left: 10, right: 30, top: 5, bottom: 10 },
+            { left: 0, right: 12, top: 11, bottom: 16 },
+        ];
+        click(20, 15);
+        expect(ui('.panel').hidden).toBe(true);
+        click(8, 15);
+        expect(ui('.panel').hidden).toBe(false);
+        expect(ui('.card.active').textContent).toContain(note.text);
+    } finally {
+        if (caret) Object.defineProperty(document, 'caretPositionFromPoint', caret);
+        else delete document.caretPositionFromPoint;
+        if (rects) Object.defineProperty(Range.prototype, 'getClientRects', rects);
+        else delete Range.prototype.getClientRects;
+    }
+});
+
+it('distinguishes an empty filter from an empty page and refreshes the anchor after editing', async () => {
+    const ui = await start();
+    ui('.toggle').click();
+    await settle();
+    const select = value => {
+        const filter = ui('[aria-label="Filter op status"]');
+        filter.value = value;
+        filter.dispatchEvent(new Event('change'));
+    };
+    select('missing');
+    expect(ui('.empty').textContent).toBe('Geen opmerkingen in dit overzicht.');
+    document.querySelector('main').textContent = 'Gewijzigd';
+    await vi.advanceTimersByTimeAsync(300);
+    select('missing');
+    expect(ui('.warn').textContent).toContain('Passage gewijzigd');
+    ajax.mockResolvedValueOnce(response({ notes: [] }));
+    ui('[aria-label="Opnieuw laden"]').click();
+    await settle();
+    expect(ui('.empty').textContent).toContain('Selecteer tekst');
+});
