@@ -78,6 +78,64 @@ class AvpvhCommentsTest extends WP_UnitTestCase
         $this->expectException(DomainException::class);
         handle($this->page, $vote);
     }
+    public function testTwoReviewersCanAnnotateTheSamePassage()
+    {
+        $other = self::factory()->user->create(['role' => 'contributor']);
+        $add = ['op' => 'add', 'quote' => 'sample'];
+        $first = handle($this->page, $add + ['text' => 'First']);
+        wp_set_current_user($other);
+        $second = handle($this->page, $add + ['text' => 'Second']);
+        $this->assertNotSame($first['id'], $second['id']);
+        $this->assertSame(['Second', 'First'], array_column($second['notes'], 'text'));
+        $this->assertSame(['wp-' . $other, 'wp-' . $this->editor], array_column($second['notes'], 'key'));
+        wp_set_current_user($this->editor);
+        $this->assertSame($second['notes'], handle($this->page, [])['notes']);
+    }
+
+    public function testOverlappingRepliesCannotOverwriteEachOther()
+    {
+        $other = self::factory()->user->create(['role' => 'contributor']);
+        $id = handle($this->page, ['op' => 'add', 'quote' => 'sample', 'text' => 'Question'])['id'];
+        $reply = ['op' => 'reply', 'id' => $id, 'rev' => 1];
+
+        // Force the other reviewer to save between our SELECT and UPDATE.
+        $interleave = function ($sql) use ($other, $reply) {
+            static $started = false;
+            if (!$started && str_starts_with($sql, 'UPDATE `' . table() . '`')) {
+                $started = true;
+                wp_set_current_user($other);
+                try {
+                    handle($this->page, $reply + ['text' => 'First reply']);
+                } finally {
+                    wp_set_current_user($this->editor);
+                }
+            }
+            return $sql;
+        };
+        add_filter('query', $interleave);
+        try {
+            handle($this->page, $reply + ['text' => 'My reply']);
+            $this->fail('A stale write must be rejected.');
+        } catch (DomainException $conflict) {
+            $saved = handle($this->page, [])['notes'][0];
+            $this->assertSame(['First reply'], array_column($saved['replies'], 'text'));
+        } finally {
+            remove_filter('query', $interleave);
+        }
+
+        $reply['rev'] = $saved['rev'];
+        $updated = handle($this->page, $reply + ['text' => 'My reply'])['notes'][0];
+        $this->assertSame(3, $updated['rev']);
+        $this->assertSame(['First reply', 'My reply'], array_column($updated['replies'], 'text'));
+        $this->assertSame(['wp-' . $other, 'wp-' . $this->editor], array_column($updated['replies'], 'key'));
+    }
+
+    public function testBrowserCannotImpersonateAnAssistant()
+    {
+        $this->expectException(InvalidArgumentException::class);
+        handle($this->page, ['op' => 'list'], 'Codex');
+    }
+
     public function testCanRemoveUnansweredNote()
     {
         $id = handle($this->page, ['op' => 'add','quote' => 'sample','text' => 'Question'])['id'];

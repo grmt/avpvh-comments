@@ -55,15 +55,23 @@ function allowed(int $page): bool
         || !current_user_can('read_post', $page) || post_password_required($p)) {
         return false;
     }
-    if (!class_exists('AVPVH_Tenant_SSO')) {
-        // A missing tenant plugin must not accidentally broaden existing permissions.
-        if (defined('AVPVH_TENANT_CONFIG') || is_file(WP_CONTENT_DIR . '/avpvh-tenant.php')) {
-            return false;
-        }
-        // Contributors can review a published page without being allowed to edit it.
-        $can_review = current_user_can('edit_posts') || current_user_can('edit_post', $page);
-        return (bool) apply_filters('avpvh_cmnt_can_review', $can_review, $page, get_current_user_id());
+    return class_exists('AVPVH_Tenant_SSO') ? tenantAllowed($page) : standaloneAllowed($page);
+}
+
+function standaloneAllowed(int $page): bool
+{
+    // A missing tenant plugin must not accidentally broaden existing permissions.
+    if (defined('AVPVH_TENANT_CONFIG') || is_file(WP_CONTENT_DIR . '/avpvh-tenant.php')) {
+        return false;
     }
+    // Contributors can review a published page without being allowed to edit it.
+    $can_review = current_user_can('edit_posts') || current_user_can('edit_post', $page);
+    return (bool) apply_filters('avpvh_cmnt_can_review', $can_review, $page, get_current_user_id());
+}
+
+/** @return array{?\AVPVH_Tenant_Content, ?\AVPVH_Tenant_Site} */
+function tenantGuards(): array
+{
     // The tenant plugin's instances are local to its bootstrap under WP-CLI.
     // Reuse the registered guards rather than recreating the page rules.
     $content = $site = null;
@@ -81,6 +89,12 @@ function allowed(int $page): bool
             }
         }
     }
+    return [$content, $site];
+}
+
+function tenantAllowed(int $page): bool
+{
+    [$content, $site] = tenantGuards();
     if (!$content) {
         return false;
     }
@@ -89,10 +103,8 @@ function allowed(int $page): bool
     if (!$config || !$config->is_valid() || !\AVPVH_Tenant_SSO::role_for_groups($groups, $config)) {
         return false;
     }
-    if ($config->get('members_only_site') && (!$site || !$site->current_user_may_enter())) {
-        return false;
-    }
-    return !in_array($page, $content->hidden_ids(), true);
+    $mayEnter = !$config->get('members_only_site') || $site?->current_user_may_enter();
+    return $mayEnter && !in_array($page, $content->hidden_ids(), true);
 }
 
 function enqueue(): void
@@ -115,9 +127,13 @@ function enqueue(): void
 }
 add_action('wp_enqueue_scripts', __NAMESPACE__ . '\\enqueue', 30);
 
+final class NoteStorageException extends \RuntimeException
+{
+}
+
 /** @param array<string,mixed> $row
  * @return array<string,mixed> */
-function unpack_row(array $row): array
+function unpackRow(array $row): array
 {
     return ['id' => (int) $row['id'],'rev' => (int) $row['rev']] + json_decode($row['body'], true, 32, JSON_THROW_ON_ERROR);
 }
@@ -128,20 +144,14 @@ function notes(int $page): array
     $table = table();
     $rows = $wpdb->get_results($wpdb->prepare("SELECT id,rev,body FROM %i WHERE page_id=%d ORDER BY id DESC", $table, $page), ARRAY_A);
     if ($wpdb->last_error) {
-        throw new \RuntimeException();
+        throw new NoteStorageException('Could not read comments.');
     }
-    return array_values(array_map(unpack_row(...), $rows));
+    return array_values(array_map(unpackRow(...), $rows));
 }
-/** @param array<string,mixed> $data
- * @return array{notes:list<array<string,mixed>>,id?:int} */
-function handle(int $page, array $data, string $assistant = ''): array
+/** @return array{key:string,author:string,via:string,at:string} */
+function reviewer(string $assistant): array
 {
-    global $wpdb;
-    $table = table();
     $uid = get_current_user_id();
-    if (!allowed($page)) {
-        throw new \InvalidArgumentException('Geen toegang tot deze pagina.');
-    }
     $name = wp_get_current_user()->display_name;
     $actor = $name;
     $actorKey = 'wp-' . $uid;
@@ -152,7 +162,19 @@ function handle(int $page, array $data, string $assistant = ''): array
         $actor = $assistant;
         $actorKey = 'ai-' . $assistant;
     }
-    $by = ['key' => $actorKey,'author' => $actor,'via' => $name,'at' => gmdate('c')];
+    return ['key' => $actorKey,'author' => $actor,'via' => $name,'at' => gmdate('c')];
+}
+
+/** @param array<string,mixed> $data
+ * @return array{notes:list<array<string,mixed>>,id?:int} */
+function handle(int $page, array $data, string $assistant = ''): array
+{
+    global $wpdb;
+    $table = table();
+    if (!allowed($page)) {
+        throw new \InvalidArgumentException('Geen toegang tot deze pagina.');
+    }
+    $by = reviewer($assistant);
     $op = $data['op'] ?? 'list';
     if (defined('WP_CLI') && WP_CLI && $op !== 'list' && $assistant === '') {
         throw new \InvalidArgumentException('Geef de naam van de assistent op.');
@@ -165,30 +187,47 @@ function handle(int $page, array $data, string $assistant = ''): array
         $obj = $by + ['original' => $anchor['quote'],'anchor' => $anchor,'text' => trim(field($data, 'text', 8000)),
             'state' => 'open','stateBy' => $by,'votes' => [],'replies' => []];
         if (!$wpdb->insert($table, ['page_id' => $page,'body' => json_encode($obj, JSON_THROW_ON_ERROR)])) {
-            throw new \RuntimeException();
+            throw new NoteStorageException('Could not insert comments.');
         }
         $id = (int) $wpdb->insert_id;
     } else {
-        $id = (int) ($data['id'] ?? 0);
-        $rev = (int) ($data['rev'] ?? 0);
-        $where = ['id' => $id,'page_id' => $page,'rev' => $rev];
-        $raw = $wpdb->get_var($wpdb->prepare("SELECT body FROM %i WHERE id=%d AND page_id=%d AND rev=%d", $table, $id, $page, $rev));
-        if (!$raw) {
-            throw new \DomainException();
-        }
-        $obj = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
-        $obj = change($obj, $data, $by, current_user_can('manage_options'));
-        $ok = $op === 'remove' ? $wpdb->delete($table, $where)
-            : $wpdb->update($table, ['rev' => $rev + 1,'body' => json_encode($obj, JSON_THROW_ON_ERROR)], $where);
-        if ($ok === false) {
-            throw new \RuntimeException();
-        }
-        if ($ok !== 1) {
-            throw new \DomainException();
-        }
+        $id = updateNote($page, $data, $by);
     }
     return ['id' => $id,'notes' => notes($page)];
 }
+
+/**
+ * @param array<string,mixed> $data
+ * @param array<string,string> $by
+ */
+function updateNote(int $page, array $data, array $by): int
+{
+    global $wpdb;
+    $table = table();
+    $id = (int) ($data['id'] ?? 0);
+    $rev = (int) ($data['rev'] ?? 0);
+    $where = ['id' => $id,'page_id' => $page,'rev' => $rev];
+    $raw = $wpdb->get_var($wpdb->prepare("SELECT body FROM %i WHERE id=%d AND page_id=%d AND rev=%d", $table, $id, $page, $rev));
+    if ($wpdb->last_error) {
+        throw new NoteStorageException('Could not read the comment.');
+    }
+    if (!$raw) {
+        throw new \DomainException();
+    }
+    $obj = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
+    $obj = change($obj, $data, $by, current_user_can('manage_options'));
+    // Check the revision again at write time in case another reviewer saved first.
+    $ok = $data['op'] === 'remove' ? $wpdb->delete($table, $where)
+        : $wpdb->update($table, ['rev' => $rev + 1,'body' => json_encode($obj, JSON_THROW_ON_ERROR)], $where);
+    if ($ok === false) {
+        throw new NoteStorageException('Could not update comments.');
+    }
+    if ($ok !== 1) {
+        throw new \DomainException();
+    }
+    return $id;
+}
+
 function ajax(): void
 {
     $page = absint($_POST['page'] ?? 0);

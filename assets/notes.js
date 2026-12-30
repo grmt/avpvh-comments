@@ -43,7 +43,7 @@ const header=el('header','','',panel);
 el('strong','','Opmerkingen',header);
 button('↻',()=>load(true),header,'icon','Opnieuw laden');
 button('×',close,header,'icon','Sluiten');
-const team=el('div','team',(cfg.tenant?'Gedeeld met leden die deze pagina mogen lezen':'Gedeeld met reviewers van deze pagina')+' · '+cfg.me,panel);
+el('div','team',(cfg.tenant?'Gedeeld met leden die deze pagina mogen lezen':'Gedeeld met reviewers van deze pagina')+' · '+cfg.me,panel);
 const tools=el('div','filters','',panel), list=el('div','items','',panel);
 const form=el('form','','',panel);form.hidden=true;
 const error=el('div','message','',root); error.hidden=true;error.setAttribute('role','status');
@@ -110,17 +110,21 @@ function match(idx,a) {
     range.setStart(a1.node,pos-a1.start);range.setEnd(a2.node,pos+a.quote.length-a2.start);
     return range;
 }
-function anchorFromSelection() {
-    const s=getSelection(); if (!s || s.isCollapsed || !s.rangeCount) return null;
-    const r=s.getRangeAt(0);
-    if (!article.contains(r.commonAncestorContainer)) return null;
-    const {text,parts}=index();
+function selectionOffsets(r,parts) {
     let start,end;
     for(const p of parts) {
         if (!r.intersectsNode(p.node)) continue;
         if(start===undefined) start=p.start+(p.node===r.startContainer?r.startOffset:0);
         end=p.node===r.endContainer?p.start+r.endOffset:p.end;
     }
+    return {start,end};
+}
+function anchorFromSelection() {
+    const s=getSelection(); if (!s || s.isCollapsed || !s.rangeCount) return null;
+    const r=s.getRangeAt(0);
+    if (!article.contains(r.commonAncestorContainer)) return null;
+    const {text,parts}=index();
+    let {start,end}=selectionOffsets(r,parts);
     if(start===undefined) return null;
     while(start<end && /\s/.test(text[start]))start++;
     while(end>start && /\s/.test(text[end-1]))end--;
@@ -144,12 +148,21 @@ function selected() {
 }
 document.addEventListener('selectionchange',()=>{clearTimeout(selTimer);selTimer=setTimeout(selected,150);});
 document.addEventListener('scroll',()=>{add.hidden=true;},{passive:true});
+function containsClick(range,position,x,y) {
+    if (position) return range.isPointInRange(position.offsetNode,position.offset);
+    // Browsers without caretPositionFromPoint can still hit-test each line.
+    return Array.from(range.getClientRects()).some(rect=>
+        x>=rect.left && x<=rect.right && y>=rect.top && y<=rect.bottom
+    );
+}
 article.addEventListener('click',e=>{
-    if(!visible || !getSelection().isCollapsed || e.target.closest('button,a,input,select,textarea'))return;
-    const pos=document.caretPositionFromPoint?.(e.clientX,e.clientY)||document.caretRangeFromPoint?.(e.clientX,e.clientY);
-    if (!pos) return;
-    for(const [id,r] of ranges) if(r.isPointInRange(pos.offsetNode||pos.startContainer,pos.offset??pos.startOffset)) {
-        show(id);break;
+    if(!visible || !getSelection()?.isCollapsed || e.target.closest('button,a,input,select,textarea'))return;
+    const position=document.caretPositionFromPoint?.(e.clientX,e.clientY);
+    for(const [id,range] of ranges) {
+        if(containsClick(range,position,e.clientX,e.clientY)) {
+            show(id);
+            break;
+        }
     }
 });
 function updateRanges() {
@@ -161,11 +174,14 @@ function updateRanges() {
     paint();
 }
 let reindex;
-new MutationObserver(()=>{if(!notes.length)return;clearTimeout(reindex); reindex=setTimeout(()=>{updateRanges();},250);})
-    .observe(article,{subtree:true,childList:true,characterData:true});
+new MutationObserver(()=>{
+    if(!notes.length) return;
+    clearTimeout(reindex);
+    reindex=setTimeout(updateRanges,250);
+}).observe(article,{subtree:true,childList:true,characterData:true});
 function go(n) {
     const r=ranges.get(n.id);
-    if (!r || !r.getClientRects().length) {notify('Passage is niet zichtbaar. Controleer of de tekst is ingeklapt.');return;}
+    if (!r?.getClientRects().length) {notify('Passage is niet zichtbaar. Controleer of de tekst is ingeklapt.');return;}
     current=n.id;visible=true;
     if(innerWidth<1150) panel.hidden=true;
     const rect=r.getBoundingClientRect();
@@ -192,45 +208,54 @@ function render() {
         if(linking){linking=0;render();}else notify('Selecteer een passage in de pagina en klik op + Opmerking. Klik op een markering om de bespreking te lezen.');
     },tools,'link');
     const rows=notes.filter(n=>applies(n,filter));
-    if(!rows.length) el('p','empty',!loaded?'Opmerkingen laden…':notes.length?'Geen opmerkingen in dit overzicht.':'Selecteer tekst in de pagina en kies ‘+ Opmerking’. Je kunt elkaars opmerkingen beoordelen en beantwoorden.',list);
-    for(const n of rows) {
-        const card=el('article','card'+(n.id===current?' active':''),'',list); card.dataset.id=n.id;
-        const line=el('div','line','',card);
-        el('b','',who(n),line);
-        el('span','date','#'+n.id+' · '+when(n),line);
-        if(ranges.has(n.id)) button(n.anchor.quote,()=>go(n),card,'quote','Ga naar de passage');
-        else {el('div','quote',n.anchor.quote,card);el('small','warn','Passage gewijzigd of niet eenduidig gevonden.',card);}
-        if(n.linkedBy) {
-            const d=el('details','','',card);
-            el('summary','','Oorspronkelijke passage · opnieuw gekoppeld door '+who(n.linkedBy),d);
-            el('p','body',n.original,d);
-        }
-        el('p','body',n.text,card);
-        for(const entry of n.replies) {
-            const reply=el('div','reply','',card);
-            el('b','',who(entry),reply); el('small','date',' · '+when(entry),reply);
-            el('p','body',entry.text,reply);
-        }
-        const opinions=el('div','opinions','',card);
-        for(const v of Object.values(n.votes)) {
-            const chip=el('span',v.vote,who(v)+' · '+cfg.votes[v.vote],opinions);
-            chip.title=who(v)+' · '+when(v);
-        }
-        const actions=el('div','actions','',card);
-        const vote=el('label','','Mijn oordeel',actions);
-        select({clear:'Geen oordeel',...cfg.votes},n.votes[cfg.actor]?.vote||'clear',v=>save({op:'vote',id:n.id,rev:n.rev,vote:v}),vote,'Mijn oordeel');
-        const state=el('label','','Behandelstatus',actions);
-        const st=select(cfg.states,n.state,v=>save({op:'state',id:n.id,rev:n.rev,state:v}),state,'Behandelstatus');st.className=n.state;
-        el('small','meta','Status door '+who(n.stateBy)+' · '+when(n.stateBy),card);
-        const links=el('div','links','',card);
-        button('Reageren',()=>compose(null,n),links,'link');
-        if(cfg.actor===n.key || cfg.canLink) button('Opnieuw koppelen',()=>{
-            linking=n.id; close();notify('Selecteer de nieuwe passage en klik op Passage koppelen.');
-        },links,'link');
-        if(cfg.actor===n.key && !n.replies.length && !Object.keys(n.votes).length && n.stateBy.key===cfg.actor)
-            button('Verwijder',()=>{if(confirm('Deze opmerking verwijderen?'))save({op:'remove',id:n.id,rev:n.rev});},links,'link danger');
-    }
+    if(!rows.length) el('p','empty',emptyMessage(),list);
+    for(const n of rows) renderCard(n);
     list.scrollTop=old;
+}
+function emptyMessage() {
+    if(!loaded) return 'Opmerkingen laden…';
+    if(notes.length) return 'Geen opmerkingen in dit overzicht.';
+    return 'Selecteer tekst in de pagina en kies ‘+ Opmerking’. Je kunt elkaars opmerkingen beoordelen en beantwoorden.';
+}
+function renderCard(n) {
+    const card=el('article','card'+(n.id===current?' active':''),'',list); card.dataset.id=n.id;
+    const line=el('div','line','',card);
+    el('b','',who(n),line);
+    el('span','date','#'+n.id+' · '+when(n),line);
+    if(ranges.has(n.id)) button(n.anchor.quote,()=>go(n),card,'quote','Ga naar de passage');
+    else {el('div','quote',n.anchor.quote,card);el('small','warn','Passage gewijzigd of niet eenduidig gevonden.',card);}
+    if(n.linkedBy) {
+        const d=el('details','','',card);
+        el('summary','','Oorspronkelijke passage · opnieuw gekoppeld door '+who(n.linkedBy),d);
+        el('p','body',n.original,d);
+    }
+    el('p','body',n.text,card);
+    for(const entry of n.replies) {
+        const reply=el('div','reply','',card);
+        el('b','',who(entry),reply); el('small','date',' · '+when(entry),reply);
+        el('p','body',entry.text,reply);
+    }
+    const opinions=el('div','opinions','',card);
+    for(const v of Object.values(n.votes)) {
+        const chip=el('span',v.vote,who(v)+' · '+cfg.votes[v.vote],opinions);
+        chip.title=who(v)+' · '+when(v);
+    }
+    renderActions(n,card);
+}
+function renderActions(n,card) {
+    const actions=el('div','actions','',card);
+    const vote=el('label','','Mijn oordeel',actions);
+    select({clear:'Geen oordeel',...cfg.votes},n.votes[cfg.actor]?.vote||'clear',v=>save({op:'vote',id:n.id,rev:n.rev,vote:v}),vote,'Mijn oordeel');
+    const state=el('label','','Behandelstatus',actions);
+    const st=select(cfg.states,n.state,v=>save({op:'state',id:n.id,rev:n.rev,state:v}),state,'Behandelstatus');st.className=n.state;
+    el('small','meta','Status door '+who(n.stateBy)+' · '+when(n.stateBy),card);
+    const links=el('div','links','',card);
+    button('Reageren',()=>compose(null,n),links,'link');
+    if(cfg.actor===n.key || cfg.canLink) button('Opnieuw koppelen',()=>{
+        linking=n.id; close();notify('Selecteer de nieuwe passage en klik op Passage koppelen.');
+    },links,'link');
+    if(cfg.actor===n.key && !n.replies.length && !Object.keys(n.votes).length && n.stateBy.key===cfg.actor)
+        button('Verwijder',()=>{if(confirm('Deze opmerking verwijderen?'))save({op:'remove',id:n.id,rev:n.rev});},links,'link danger');
 }
 function clearEditor() {
     form.hidden=true;form.replaceChildren();editor=null;

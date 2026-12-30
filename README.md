@@ -15,6 +15,12 @@ Install the plugin ZIP on a WordPress site with PHP 8.4 or newer and mbstring. A
 
 Use **+ Opmerking** after selecting text, or open **Opmerkingen** to view all discussions. **Mijn oordeel** records each person's opinion separately from **Behandelstatus**. If an edit made the passage ambiguous, use **Opnieuw koppelen** to associate the discussion with another selection. The original quotation remains available.
 
+## Reviewing together
+
+Two reviewers can each add a comment to the same passage. Each comment has its own author and discussion. If two people reply to the same comment from the same revision, the first save succeeds. The other reviewer keeps their draft and can check the refreshed discussion before submitting again. The same revision check protects votes, status changes, relinking and deletion.
+
+Use **Opnieuw laden** for an immediate refresh. The open panel also checks for changes every 30 seconds while the page is visible and you are not writing or using a dropdown.
+
 ## Development
 
 Run `composer install`, `vendor/bin/phpunit` and `vendor/bin/phpstan analyse`. After `npm ci`, run `npm run test:unit` for the request tests and `npm test` for the browser test with Google Chrome installed. Tests use synthetic text.
