@@ -278,22 +278,25 @@ function receive(data) {
     snapshot=digest;notes=data.notes;loaded=true;updateRanges();render();
 }
 let sequence=0;
-async function load(force=false) {
+function load(force=false) {
     if(saving||fetching)return;
     fetching=true;const seq=sequence;
-    try{const data=await request({op:'list'});if(seq===sequence)receive(data);}
-    catch(e){if(!loaded||force)notify(e.message);}
-    finally{fetching=false;}
+    request({op:'list'})
+        .then(data=>{if(seq===sequence)receive(data);})
+        .finally(()=>{if(seq===sequence)fetching=false;})
+        .catch(e=>{if(seq===sequence && (!loaded||force))notify(e.message);});
 }
-async function save(data,writing=false) {
+function save(data,writing=false) {
     if(saving)return;
-    saving=true;sequence++;panel.inert=true;
-    try{
-        const result=await request(data);
-        if(writing){clearEditor();filter='all';}
-        current=result.id;receive(result);if(writing)reveal(current);
-    }catch(e){notify(e.message);render();setTimeout(()=>load(true),50);}
-    finally{panel.inert=false;saving=false;}
+    // Invalidate any earlier list request so it cannot block a conflict refresh.
+    saving=true;sequence++;fetching=false;panel.inert=true;
+    request(data)
+        .then(result=>{
+            if(writing){clearEditor();filter='all';}
+            current=result.id;receive(result);if(writing)reveal(current);
+        })
+        .finally(()=>{panel.inert=false;saving=false;})
+        .catch(e=>{notify(e.message);render();load(true);});
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){linking=0;close();add.hidden=true;}});
 window.addEventListener('focus',()=>load());
