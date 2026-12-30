@@ -4,5 +4,7 @@
 /.phpunit.cache/
 /.phpunit.result.cache
 /coverage*.xml
+/coverage-js/
+/coverage/
 *.log
 .env

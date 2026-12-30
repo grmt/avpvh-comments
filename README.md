@@ -17,7 +17,7 @@ Use **+ Opmerking** after selecting text, or open **Opmerkingen** to view all di
 
 ## Development
 
-Run `composer install`, `vendor/bin/phpunit` and `vendor/bin/phpstan analyse`. Run `npm ci` and `npm test` with Google Chrome installed. Tests use synthetic text.
+Run `composer install`, `vendor/bin/phpunit` and `vendor/bin/phpstan analyse`. After `npm ci`, run `npm run test:unit` for the request tests and `npm test` for the browser test with Google Chrome installed. Tests use synthetic text.
 
 The CI workflow calls the shared plugin checks and quality workflows in grmt/wp-plugin-ci. The WordPress integration suite uses the WordPress test database and must only be run in a disposable test environment. The release workflow packages the tested build when a version tag is pushed.
 

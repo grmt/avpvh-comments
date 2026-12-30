@@ -41,6 +41,7 @@ jobs:
     secrets: inherit
     with:
       wordpress-tests: true
+      vitest: true
   browser:
     runs-on: ubuntu-latest
     steps:
