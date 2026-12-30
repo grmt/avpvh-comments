@@ -2,9 +2,13 @@
   "name": "avpvh-comments",
   "private": true,
   "scripts": {
-    "test": "node tests/browser.cjs"
+    "test": "node tests/browser.cjs",
+    "test:unit": "vitest run"
   },
   "devDependencies": {
-    "playwright": "^1.64.1"
+    "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.3.0",
+    "playwright": "^1.64.1",
+    "vitest": "^5.1.2"
   }
 }
