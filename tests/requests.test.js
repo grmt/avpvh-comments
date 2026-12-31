@@ -151,3 +151,33 @@ it('sends the selected passage when relinking and requires confirmation before d
     });
     expect(ui('.card')).toBeNull();
 });
+
+it('sorts comments by document order and age, keeping missing passages at the bottom', async () => {
+    document.body.innerHTML = '<main>Eerste zin. Tweede zin.</main>';
+    const first = { ...note, id: 10, text: 'Op eerste', anchor: { quote: 'Eerste zin', pre: '', post: '' } };
+    const firstDup = { ...note, id: 12, text: 'Ook eerste', anchor: { quote: 'Eerste zin', pre: '', post: '' } };
+    const second = { ...note, id: 5, text: 'Op tweede', anchor: { quote: 'Tweede zin', pre: '', post: '' } };
+    const missingA = { ...note, id: 2, text: 'Los oud', anchor: { quote: 'Onvindbaar A', pre: '', post: '' } };
+    const missingB = { ...note, id: 8, text: 'Los nieuw', anchor: { quote: 'Onvindbaar B', pre: '', post: '' } };
+    ajax.mockImplementation(async () => response({ notes: [missingB, second, firstDup, missingA, first] }));
+
+    const ui = await start();
+    ui('.toggle').click();
+    await settle();
+
+    const root = document.querySelector('#avpvh-cmnt-shared-notes').shadowRoot;
+    const ids = () => [...root.querySelectorAll('.card')].map(el => Number(el.dataset.id));
+    const sortBy = value => {
+        const order = ui('[aria-label="Sorteervolgorde"]');
+        order.value = value;
+        order.dispatchEvent(new Event('change'));
+    };
+
+    expect(ids()).toEqual([10, 12, 5, 2, 8]);
+    sortBy('text-desc');
+    expect(ids()).toEqual([5, 10, 12, 8, 2]);
+    sortBy('newest');
+    expect(ids()).toEqual([12, 10, 8, 5, 2]);
+    sortBy('oldest');
+    expect(ids()).toEqual([2, 5, 8, 10, 12]);
+});
