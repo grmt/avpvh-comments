@@ -152,13 +152,13 @@ it('sends the selected passage when relinking and requires confirmation before d
     expect(ui('.card')).toBeNull();
 });
 
-it('sorts comments by document order and age, keeping missing passages at the bottom', async () => {
+it('sorts comments with Tekst/Datum buttons and filters with a tri-state dropdown', async () => {
     document.body.innerHTML = '<main>Eerste zin. Tweede zin.</main>';
-    const first = { ...note, id: 10, text: 'Op eerste', anchor: { quote: 'Eerste zin', pre: '', post: '' } };
-    const firstDup = { ...note, id: 12, text: 'Ook eerste', anchor: { quote: 'Eerste zin', pre: '', post: '' } };
-    const second = { ...note, id: 5, text: 'Op tweede', anchor: { quote: 'Tweede zin', pre: '', post: '' } };
-    const missingA = { ...note, id: 2, text: 'Los oud', anchor: { quote: 'Onvindbaar A', pre: '', post: '' } };
-    const missingB = { ...note, id: 8, text: 'Los nieuw', anchor: { quote: 'Onvindbaar B', pre: '', post: '' } };
+    const first = { ...note, id: 10, state: 'open', text: 'Op eerste', anchor: { quote: 'Eerste zin', pre: '', post: '' } };
+    const firstDup = { ...note, id: 12, state: 'done', text: 'Ook eerste', anchor: { quote: 'Eerste zin', pre: '', post: '' } };
+    const second = { ...note, id: 5, state: 'open', text: 'Op tweede', anchor: { quote: 'Tweede zin', pre: '', post: '' } };
+    const missingA = { ...note, id: 2, state: 'done', text: 'Los oud', anchor: { quote: 'Onvindbaar A', pre: '', post: '' } };
+    const missingB = { ...note, id: 8, state: 'open', text: 'Los nieuw', anchor: { quote: 'Onvindbaar B', pre: '', post: '' } };
     ajax.mockImplementation(async () => response({ notes: [missingB, second, firstDup, missingA, first] }));
 
     const ui = await start();
@@ -167,17 +167,32 @@ it('sorts comments by document order and age, keeping missing passages at the bo
 
     const root = document.querySelector('#avpvh-cmnt-shared-notes').shadowRoot;
     const ids = () => [...root.querySelectorAll('.card')].map(el => Number(el.dataset.id));
-    const sortBy = value => {
-        const order = ui('[aria-label="Sorteervolgorde"]');
-        order.value = value;
-        order.dispatchEvent(new Event('change'));
-    };
 
-    expect(ids()).toEqual([10, 12, 5, 2, 8]);
-    sortBy('text-desc');
-    expect(ids()).toEqual([5, 10, 12, 8, 2]);
-    sortBy('newest');
+    // Default: Tekst ↑ (tie-break by date descending: 12 before 10, 8 before 2)
+    expect(ids()).toEqual([12, 10, 5, 8, 2]);
+    // Click Tekst again to reverse to ↓
+    ui('[title="Sorteer op tekstvolgorde"]').click();
+    expect(ids()).toEqual([5, 12, 10, 8, 2]);
+    // Click Datum to sort newest first, then click again for oldest first
+    ui('[title="Sorteer op datum"]').click();
     expect(ids()).toEqual([12, 10, 8, 5, 2]);
-    sortBy('oldest');
+    ui('[title="Sorteer op datum"]').click();
+    expect(ids()).toEqual([2, 5, 8, 10, 12]);
+
+    // Tri-state filter: open menu, cycle Verwerkt: empty -> ✓ (include) -> ✕ (exclude) -> empty
+    ui('[aria-label="Filter op status"]').click();
+    const clickDone = () => ui('.filter-menu button:nth-child(2)').click();
+    clickDone();
+    expect(ids()).toEqual([2, 12]);
+    clickDone();
+    expect(ids()).toEqual([5, 8, 10]);
+    clickDone();
+    expect(ids()).toEqual([2, 5, 8, 10, 12]);
+
+    // Exclude missing passages, then clear filter
+    ui('.filter-menu button:nth-child(3)').click();
+    ui('.filter-menu button:nth-child(3)').click();
+    expect(ids()).toEqual([5, 10, 12]);
+    ui('.filter-clear').click();
     expect(ids()).toEqual([2, 5, 8, 10, 12]);
 });
