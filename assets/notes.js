@@ -32,7 +32,7 @@ function select(options,value,fn,parent,title) {
 const key='avpvh-cmnt-notes-hidden-'+cfg.page;
 let visible=true;
 try {visible=localStorage.getItem(key)!=='1';} catch {}
-let notes=[], ranges=new Map(), current=0, filter='all', order='text-asc', proposal=null, linking=0;
+let notes=[], ranges=new Map(), current=0, filter={}, filterOpen=false, sortBy='text', sortDir={text:1,date:-1}, proposal=null, linking=0;
 let editor=null, saving=false, fetching=false, loaded=false, snapshot='', timer, selTimer;
 const bar=el('div','dock','',root);
 const open=button('Opmerkingen',()=>{if(panel.hidden) show();else close();},bar,'toggle');
@@ -55,7 +55,7 @@ function notify(text) {
 }
 function show(id=0) {
     panel.hidden=false;open.setAttribute('aria-expanded','true');
-    if (id) {filter='all';current=id;}
+    if (id) {filter={};current=id;}
     render();
     if (id) reveal(id);
     load();
@@ -184,23 +184,50 @@ function render() {
     if(panel.hidden)return;
     const old=list.scrollTop;
     list.replaceChildren();tools.replaceChildren();
-    const counts={all:'Alle',...cfg.states,missing:'Passage gewijzigd'};
-    const applies=(n,k)=>k==='all'||(k==='missing'?!ranges.has(n.id):n.state===k);
-    for(const k in counts) counts[k]+=' ('+notes.filter(n=>applies(n,k)).length+')';
-    select(counts,filter,f=>{filter=f;render();list.scrollTop=0;},tools,'Filter op status');
-    select({'text-asc':'Tekst ↑↓','text-desc':'Tekst ↓↑','newest':'Nieuwste eerst','oldest':'Oudste eerst'},order,o=>{order=o;render();list.scrollTop=0;},tools,'Sorteervolgorde');
+    const statuses={...cfg.states,missing:'Passage gewijzigd'};
+    const matchKey=(n,k)=>k==='missing'?!ranges.has(n.id):n.state===k;
+    const includes=Object.keys(filter).filter(k=>filter[k]===1);
+    const excludes=Object.keys(filter).filter(k=>filter[k]===-1);
+    const applies=n=>(!includes.length||includes.some(k=>matchKey(n,k)))&&!excludes.some(k=>matchKey(n,k));
+    const filterWrap=el('div','filter-drop','',tools);
+    const activeParts=[...includes.map(k=>'✓ '+statuses[k]),...excludes.map(k=>'✕ '+statuses[k])];
+    const filterLabel=activeParts.length?activeParts.join(', '):'Filter ('+notes.length+')';
+    const filterBtn=button(filterLabel+' ▾',()=>{filterOpen=!filterOpen;render();},filterWrap,'filter-toggle');
+    filterBtn.setAttribute('aria-expanded',String(filterOpen));
+    filterBtn.setAttribute('aria-label','Filter op status');
+    if(filterOpen) {
+        const menu=el('div','filter-menu','',filterWrap);
+        for(const k in statuses) {
+            const st=filter[k]||0;
+            const mark=st===1?'✓':st===-1?'✕':'';
+            const next=st===0?1:st===1?-1:0;
+            const row=button('',()=>{if(next)filter[k]=next;else delete filter[k];render();list.scrollTop=0;},menu,'filter-item'+(st===1?' inc':st===-1?' exc':''));
+            row.setAttribute('aria-label',statuses[k]+': '+(st===1?'wel':st===-1?'niet':'uit'));
+            el('span','tri',mark,row);
+            el('span','',statuses[k]+' ('+notes.filter(n=>matchKey(n,k)).length+')',row);
+        }
+        if(activeParts.length) button('Wis filter',()=>{filter={};render();list.scrollTop=0;},menu,'link filter-clear');
+    }
+    const sortWrap=el('div','sort-btns','',tools);
+    const toggleSort=mode=>{
+        if(sortBy===mode) sortDir[mode]=-sortDir[mode];
+        else sortBy=mode;
+        render();list.scrollTop=0;
+    };
+    const tb=button('Tekst '+(sortDir.text===1?'↑':'↓'),()=>toggleSort('text'),sortWrap,'sort-btn'+(sortBy==='text'?' active':''),'Sorteer op tekstvolgorde');
+    tb.setAttribute('aria-pressed',String(sortBy==='text'));
+    const db=button('Datum '+(sortDir.date===-1?'↓':'↑'),()=>toggleSort('date'),sortWrap,'sort-btn'+(sortBy==='date'?' active':''),'Sorteer op datum');
+    db.setAttribute('aria-pressed',String(sortBy==='date'));
     button(linking?'Koppelen annuleren':'Hoe werkt dit?',()=>{
         if(linking){linking=0;render();}else notify('Selecteer een passage in de pagina en klik op + Opmerking. Klik op een markering om de bespreking te lezen.');
     },tools,'link');
-    const rows=notes.filter(n=>applies(n,filter)).sort((a,b)=>{
-        if(order==='newest') return b.id-a.id;
-        if(order==='oldest') return a.id-b.id;
+    const rows=notes.filter(applies).sort((a,b)=>{
+        if(sortBy==='date') return sortDir.date*(a.id-b.id);
         const ra=ranges.get(a.id), rb=ranges.get(b.id);
-        const dir=order==='text-desc'?-1:1;
-        if(ra&&rb) return dir*(ra.compareBoundaryPoints(Range.START_TO_START,rb))||(a.id-b.id);
+        if(ra&&rb) return sortDir.text*(ra.compareBoundaryPoints(Range.START_TO_START,rb))||(sortDir.date*(a.id-b.id));
         if(ra) return -1;
         if(rb) return 1;
-        return dir*(a.id-b.id);
+        return sortDir.date*(a.id-b.id);
     });
     if(!rows.length) el('p','empty',!loaded?'Opmerkingen laden…':notes.length?'Geen opmerkingen in dit overzicht.':'Selecteer tekst in de pagina en kies ‘+ Opmerking’. Je kunt elkaars opmerkingen beoordelen en beantwoorden.',list);
     for(const n of rows) {
@@ -302,7 +329,7 @@ function save(data,writing=false) {
     saving=true;sequence++;fetching=false;panel.inert=true;
     request(data)
         .then(result=>{
-            if(writing){clearEditor();filter='all';}
+            if(writing){clearEditor();filter={};}
             current=result.id;receive(result);if(writing)reveal(current);
         })
         .finally(()=>{panel.inert=false;saving=false;})
