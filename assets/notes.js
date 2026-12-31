@@ -32,7 +32,7 @@ function select(options,value,fn,parent,title) {
 const key='avpvh-cmnt-notes-hidden-'+cfg.page;
 let visible=true;
 try {visible=localStorage.getItem(key)!=='1';} catch {}
-let notes=[], ranges=new Map(), current=0, filter='all', proposal=null, linking=0;
+let notes=[], ranges=new Map(), current=0, filter='all', order='text-asc', proposal=null, linking=0;
 let editor=null, saving=false, fetching=false, loaded=false, snapshot='', timer, selTimer;
 const bar=el('div','dock','',root);
 const open=button('Opmerkingen',()=>{if(panel.hidden) show();else close();},bar,'toggle');
@@ -188,10 +188,20 @@ function render() {
     const applies=(n,k)=>k==='all'||(k==='missing'?!ranges.has(n.id):n.state===k);
     for(const k in counts) counts[k]+=' ('+notes.filter(n=>applies(n,k)).length+')';
     select(counts,filter,f=>{filter=f;render();list.scrollTop=0;},tools,'Filter op status');
+    select({'text-asc':'Tekst ↑↓','text-desc':'Tekst ↓↑','newest':'Nieuwste eerst','oldest':'Oudste eerst'},order,o=>{order=o;render();list.scrollTop=0;},tools,'Sorteervolgorde');
     button(linking?'Koppelen annuleren':'Hoe werkt dit?',()=>{
         if(linking){linking=0;render();}else notify('Selecteer een passage in de pagina en klik op + Opmerking. Klik op een markering om de bespreking te lezen.');
     },tools,'link');
-    const rows=notes.filter(n=>applies(n,filter));
+    const rows=notes.filter(n=>applies(n,filter)).sort((a,b)=>{
+        if(order==='newest') return b.id-a.id;
+        if(order==='oldest') return a.id-b.id;
+        const ra=ranges.get(a.id), rb=ranges.get(b.id);
+        const dir=order==='text-desc'?-1:1;
+        if(ra&&rb) return dir*(ra.compareBoundaryPoints(Range.START_TO_START,rb))||(a.id-b.id);
+        if(ra) return -1;
+        if(rb) return 1;
+        return dir*(a.id-b.id);
+    });
     if(!rows.length) el('p','empty',!loaded?'Opmerkingen laden…':notes.length?'Geen opmerkingen in dit overzicht.':'Selecteer tekst in de pagina en kies ‘+ Opmerking’. Je kunt elkaars opmerkingen beoordelen en beantwoorden.',list);
     for(const n of rows) {
         const card=el('article','card'+(n.id===current?' active':''),'',list); card.dataset.id=n.id;
