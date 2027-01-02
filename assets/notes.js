@@ -185,28 +185,53 @@ function render() {
     const old=list.scrollTop;
     list.replaceChildren();tools.replaceChildren();
     const statuses={...cfg.states,missing:'Passage gewijzigd'};
-    const matchKey=(n,k)=>k==='missing'?!ranges.has(n.id):n.state===k;
-    const includes=Object.keys(filter).filter(k=>filter[k]===1);
-    const excludes=Object.keys(filter).filter(k=>filter[k]===-1);
-    const applies=n=>(!includes.length||includes.some(k=>matchKey(n,k)))&&!excludes.some(k=>matchKey(n,k));
+    const people={};
+    for(const n of notes) {
+        people[n.key]=n.author;
+        for(const r of n.replies) people[r.key]=r.author;
+        for(const v of Object.values(n.votes)) people[v.key]=v.author;
+    }
+    const groups=[
+        {id:'s',title:'Status',items:statuses,match:(n,k)=>k==='missing'?!ranges.has(n.id):n.state===k},
+        {id:'v',title:'Oordeel',items:cfg.votes,match:(n,k)=>Object.values(n.votes).some(v=>v.vote===k)},
+        {id:'w',title:'Wie',items:people,match:(n,k)=>n.key===k||n.replies.some(r=>r.key===k)||Boolean(n.votes[k])},
+    ];
+    const applies=n=>groups.every(g=>{
+        const keys=Object.keys(g.items);
+        const inc=keys.filter(k=>filter[g.id+':'+k]===1);
+        const exc=keys.filter(k=>filter[g.id+':'+k]===-1);
+        return (!inc.length||inc.some(k=>g.match(n,k)))&&!exc.some(k=>g.match(n,k));
+    });
+    const labels={};
+    for(const g of groups) for(const k in g.items) labels[g.id+':'+k]=g.items[k];
+    const activeKeys=Object.keys(filter).filter(fk=>labels[fk]);
     const filterWrap=el('div','filter-drop','',tools);
-    const activeParts=[...includes.map(k=>'✓ '+statuses[k]),...excludes.map(k=>'✕ '+statuses[k])];
-    const filterLabel=activeParts.length?activeParts.join(', '):'Filter ('+notes.length+')';
+    const filterLabel=activeKeys.length===0
+        ?'Filter ('+notes.length+')'
+        :activeKeys.length<=2
+            ?activeKeys.map(fk=>(filter[fk]===1?'✓ ':'✕ ')+labels[fk]).join(', ')
+            :'Filter · '+activeKeys.length;
     const filterBtn=button(filterLabel+' ▾',()=>{filterOpen=!filterOpen;render();},filterWrap,'filter-toggle');
     filterBtn.setAttribute('aria-expanded',String(filterOpen));
-    filterBtn.setAttribute('aria-label','Filter op status');
+    filterBtn.setAttribute('aria-label','Filter');
     if(filterOpen) {
         const menu=el('div','filter-menu','',filterWrap);
-        for(const k in statuses) {
-            const st=filter[k]||0;
-            const mark=st===1?'✓':st===-1?'✕':'';
-            const next=st===0?1:st===1?-1:0;
-            const row=button('',()=>{if(next)filter[k]=next;else delete filter[k];render();list.scrollTop=0;},menu,'filter-item'+(st===1?' inc':st===-1?' exc':''));
-            row.setAttribute('aria-label',statuses[k]+': '+(st===1?'wel':st===-1?'niet':'uit'));
-            el('span','tri',mark,row);
-            el('span','',statuses[k]+' ('+notes.filter(n=>matchKey(n,k)).length+')',row);
+        for(const g of groups) {
+            const keys=Object.keys(g.items);
+            if(!keys.length) continue;
+            el('div','filter-head',g.title,menu);
+            for(const k of keys) {
+                const fk=g.id+':'+k;
+                const st=filter[fk]||0;
+                const mark=st===1?'✓':st===-1?'✕':'';
+                const next=st===0?1:st===1?-1:0;
+                const row=button('',()=>{if(next)filter[fk]=next;else delete filter[fk];render();list.scrollTop=0;},menu,'filter-item'+(st===1?' inc':st===-1?' exc':''));
+                row.setAttribute('aria-label',g.title+' '+g.items[k]+': '+(st===1?'wel':st===-1?'niet':'uit'));
+                el('span','tri',mark,row);
+                el('span','',g.items[k]+' ('+notes.filter(n=>g.match(n,k)).length+')',row);
+            }
         }
-        if(activeParts.length) button('Wis filter',()=>{filter={};render();list.scrollTop=0;},menu,'link filter-clear');
+        if(activeKeys.length) button('Wis filter',()=>{filter={};render();list.scrollTop=0;},menu,'link filter-clear');
     }
     const sortWrap=el('div','sort-btns','',tools);
     const toggleSort=mode=>{

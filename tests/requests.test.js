@@ -152,14 +152,19 @@ it('sends the selected passage when relinking and requires confirmation before d
     expect(ui('.card')).toBeNull();
 });
 
-it('sorts comments with Tekst/Datum buttons and filters with a tri-state dropdown', async () => {
+it('sorts comments with Tekst/Datum buttons and filters by Status, Oordeel and Wie', async () => {
     document.body.innerHTML = '<main>Eerste zin. Tweede zin.</main>';
-    const first = { ...note, id: 10, state: 'open', text: 'Op eerste', anchor: { quote: 'Eerste zin', pre: '', post: '' } };
-    const firstDup = { ...note, id: 12, state: 'done', text: 'Ook eerste', anchor: { quote: 'Eerste zin', pre: '', post: '' } };
-    const second = { ...note, id: 5, state: 'open', text: 'Op tweede', anchor: { quote: 'Tweede zin', pre: '', post: '' } };
+    const ai = { key: 'ai-Claude', author: 'Claude', via: reviewer.author, at: reviewer.at };
+    const first = { ...note, id: 10, state: 'open', text: 'Op eerste', anchor: { quote: 'Eerste zin', pre: '', post: '' }, votes: { 'ai-Claude': { ...ai, vote: 'discuss' } } };
+    const firstDup = { ...note, id: 12, state: 'done', text: 'Ook eerste', anchor: { quote: 'Eerste zin', pre: '', post: '' }, replies: [{ ...ai, text: 'Ok' }] };
+    const second = { ...note, id: 5, state: 'open', text: 'Op tweede', anchor: { quote: 'Tweede zin', pre: '', post: '' }, votes: { 'wp-1': { ...reviewer, vote: 'agree' } } };
     const missingA = { ...note, id: 2, state: 'done', text: 'Los oud', anchor: { quote: 'Onvindbaar A', pre: '', post: '' } };
     const missingB = { ...note, id: 8, state: 'open', text: 'Los nieuw', anchor: { quote: 'Onvindbaar B', pre: '', post: '' } };
     ajax.mockImplementation(async () => response({ notes: [missingB, second, firstDup, missingA, first] }));
+    vi.stubGlobal('avpvhComments', {
+        page: 1, actor: reviewer.key, me: reviewer.author, style: '/notes.css', ajax: '/ajax',
+        states: { open: 'Open', done: 'Verwerkt' }, votes: { agree: 'Akkoord', discuss: 'Bespreken' },
+    });
 
     const ui = await start();
     ui('.toggle').click();
@@ -167,32 +172,42 @@ it('sorts comments with Tekst/Datum buttons and filters with a tri-state dropdow
 
     const root = document.querySelector('#avpvh-cmnt-shared-notes').shadowRoot;
     const ids = () => [...root.querySelectorAll('.card')].map(el => Number(el.dataset.id));
+    const pick = label => ui(`[aria-label^="${label}:"]`).click();
 
     // Default: Tekst ↑ (tie-break by date descending: 12 before 10, 8 before 2)
     expect(ids()).toEqual([12, 10, 5, 8, 2]);
-    // Click Tekst again to reverse to ↓
     ui('[title="Sorteer op tekstvolgorde"]').click();
     expect(ids()).toEqual([5, 12, 10, 8, 2]);
-    // Click Datum to sort newest first, then click again for oldest first
     ui('[title="Sorteer op datum"]').click();
     expect(ids()).toEqual([12, 10, 8, 5, 2]);
     ui('[title="Sorteer op datum"]').click();
     expect(ids()).toEqual([2, 5, 8, 10, 12]);
 
-    // Tri-state filter: open menu, cycle Verwerkt: empty -> ✓ (include) -> ✕ (exclude) -> empty
-    ui('[aria-label="Filter op status"]').click();
-    const clickDone = () => ui('.filter-menu button:nth-child(2)').click();
-    clickDone();
+    // Tri-state Status: empty -> ✓ (include) -> ✕ (exclude) -> empty
+    ui('[aria-label="Filter"]').click();
+    pick('Status Verwerkt');
     expect(ids()).toEqual([2, 12]);
-    clickDone();
+    pick('Status Verwerkt');
     expect(ids()).toEqual([5, 8, 10]);
-    clickDone();
+    pick('Status Verwerkt');
     expect(ids()).toEqual([2, 5, 8, 10, 12]);
 
-    // Exclude missing passages, then clear filter
-    ui('.filter-menu button:nth-child(3)').click();
-    ui('.filter-menu button:nth-child(3)').click();
+    // Combine Status (✕ Passage gewijzigd) + Oordeel (✓ Bespreken) + Wie (✓ Claude) -> compact label
+    pick('Status Passage gewijzigd');
+    pick('Status Passage gewijzigd');
     expect(ids()).toEqual([5, 10, 12]);
+    pick('Oordeel Bespreken');
+    expect(ids()).toEqual([10]);
+    pick('Wie Claude');
+    expect(ui('[aria-label="Filter"]').textContent).toBe('Filter · 3 ▾');
+    expect(ids()).toEqual([10]);
+
+    // Exclude Oordeel Bespreken -> only 12 remains, then turn off -> 10 and 12
+    pick('Oordeel Bespreken');
+    expect(ids()).toEqual([12]);
+    pick('Oordeel Bespreken');
+    expect(ids()).toEqual([10, 12]);
+
     ui('.filter-clear').click();
     expect(ids()).toEqual([2, 5, 8, 10, 12]);
 });
