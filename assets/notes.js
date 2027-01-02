@@ -361,6 +361,7 @@ function save(data,writing=false) {
         .catch(e=>{notify(e.message);render();load(true);});
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){linking=0;close();add.hidden=true;}});
+document.addEventListener('pointerdown',e=>{const drop=tools.querySelector('.filter-drop');if(filterOpen&&drop&&!e.composedPath().includes(drop)){filterOpen=false;render();}});
 window.addEventListener('focus',()=>load());
 setInterval(()=>{if(!document.hidden&&!panel.hidden&&!editor&&!root.activeElement?.matches('select'))load();},30000);
 paint();load();
