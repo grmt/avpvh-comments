@@ -210,4 +210,11 @@ it('sorts comments with Tekst/Datum buttons and filters by Status, Oordeel and W
 
     ui('.filter-clear').click();
     expect(ids()).toEqual([2, 5, 8, 10, 12]);
+
+    // Clicking inside the filter dropdown keeps it open; clicking outside collapses it.
+    root.querySelector('.filter-menu').dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+    expect(root.querySelector('.filter-menu')).not.toBeNull();
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+    expect(root.querySelector('.filter-menu')).toBeNull();
+    expect(ui('[aria-label="Filter"]').getAttribute('aria-expanded')).toBe('false');
 });
